@@ -1,6 +1,6 @@
 {
- "name": "Menü-App",
- "short_name": "Menüs",
+ "name": "Food",
+ "short_name": "Food",
  "lang": "de-CH",
  "start_url": "./",
  "scope": "./",
