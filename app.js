@@ -2,25 +2,30 @@
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
-const FOODS = 'Pasta,Reis,Kartoffeln,Wraps,Poulet,Tofu,Fisch,Hackfleisch,Rindfleisch,Lamm,Falafel,Tomaten,Avocado,Käse,Broccoli,Eier,Lachs,Peperoni,Mozzarella,Feta,Crevetten,Salat,Brot,Spinat,Gurke,Pilze,Rüebli,Mais,Zucchetti,Süsskartoffeln,Linsen,Kichererbsen,Bohnen,Nudeln,Thon,Truten,Quinoa,Couscous,Gnocchi,Hummus,Blumenkohl,Erbsen,Kokosmilch,Nüsse,Joghurt,Hüttenkäse,Quark,Spargeln,Aubergine,Oliven,Ananas,Kabis,Polenta,Pfirsich'.split(',');
+const FOODS = 'Pasta,Reis,Kartoffeln,Wraps,Poulet,Tofu,Fisch,Hackfleisch,Rindfleisch,Lamm,Falafel,Tomaten,Randen,Avocado,Käse,Broccoli,Eier,Lachs,Peperoni,Mozzarella,Feta,Crevetten,Salat,Brot,Spinat,Gurke,Pilze,Rüebli,Mais,Zucchetti,Süsskartoffeln,Linsen,Kichererbsen,Bohnen,Nudeln,Thon,Truten,Quinoa,Couscous,Gnocchi,Hummus,Blumenkohl,Erbsen,Kokosmilch,Nüsse,Joghurt,Hüttenkäse,Quark,Spargeln,Aubergine,Oliven,Ananas,Kabis,Polenta,Pfirsich'.split(',');
 
 /* ---------- Zustand und Speicherung ---------- */
 const ROWS = [2, 2, 4, 3];         // Anzahl in den Zeilen 1–4 zu Beginn, danach der Rest; frei verschiebbar
-const DEFAULTS = { foods: { list: FOODS, v: 2, rows: ROWS }, likes: { list: [], counted: [] }, short: { list: [] }, fav: { list: [] }, checks: { map: {} }, never: { list: [] }, no: { map: {} } };
+const DEFAULTS = { foods: { list: FOODS, v: 3, rows: ROWS }, likes: { list: [], counted: [] }, short: { list: [] }, fav: { list: [] }, checks: { map: {} }, never: { list: [] }, no: { map: {} } };
 const S = structuredClone(DEFAULTS);
 const own = new Map();            // von Claude ergänzte Menüs
 let col = null;                   // Datenbank-Collection, null = nur lokal
 const dirty = new Set(), busy = new Set();
 
 // Alte Reihenfolge einmalig auf die neuen Zeilen umstellen, eigene Lebensmittel bleiben.
-const order2 = d => { const g = FOODS.slice(0, 11); return d.v === 2 ? { ...d, rows: Array.isArray(d.rows) && d.rows.length === 4 && d.rows.every(n => Number.isInteger(n) && n >= 0) ? d.rows : ROWS } : { rows: ROWS, list: [...g, ...(d.list || FOODS).filter(f => !g.includes(f))], v: 2 }; };
+const order2 = d => {
+  const g = FOODS.slice(0, 11), list = d.list || FOODS;
+  if (!(d.v >= 2)) return { rows: ROWS, list: [...g, ...FOODS.filter(f => f === 'Randen'), ...list.filter(f => !g.includes(f) && f !== 'Randen')], v: 3 };
+  const rows = Array.isArray(d.rows) && d.rows.length === 4 && d.rows.every(n => Number.isInteger(n) && n >= 0) ? d.rows : ROWS;
+  return d.v === 2 && !list.includes('Randen') ? { rows, list: list.toSpliced(rows.reduce((a, n) => a + n, 0), 0, 'Randen'), v: 3 } : { ...d, list, rows, v: 3 };
+};
 const saveLocal = () => { try { localStorage.setItem('menuapp', JSON.stringify({ S, own: [...own.values()] })); } catch {} };
 function loadLocal() {
   try {
     const d = JSON.parse(localStorage.getItem('menuapp') || 'null');
     if (!d) return;
     for (const k in DEFAULTS) if (d.S?.[k]) S[k] = k === 'foods' ? order2(d.S[k]) : d.S[k];
-    for (const m of d.own || []) if (valid(m)) own.set(m.id, m);
+    for (const m of d.own || []) if (valid(photoFix(m))) own.set(m.id, m);
   } catch {}
 }
 function save(key) {
@@ -51,7 +56,7 @@ function takeSnapshot(snap) {
     const v = structuredClone(d.data());
     if (d.id === 'foods') S.foods = order2(v);
     else if (d.id in DEFAULTS) S[d.id] = { ...structuredClone(DEFAULTS[d.id]), ...v };
-    else if (d.id.startsWith('m-') && valid(v)) { if (!own.has(d.id)) deckChanged = true; own.set(d.id, v); }
+    else if (d.id.startsWith('m-') && valid(photoFix(v))) { if (!own.has(d.id)) deckChanged = true; own.set(d.id, v); }
   }
   saveLocal();
   return deckChanged;
@@ -64,7 +69,10 @@ const all = () => [...base.values(), ...own.values()];
 const strs = (a, min, max, len) => Array.isArray(a) && a.length >= min && a.length <= max && a.every(x => typeof x === 'string' && x.trim() && x.length <= len);
 const valid = m => !!m && typeof m.id === 'string' && typeof m.n === 'string' && m.n.length > 2 && m.n.length <= 60 && typeof m.d === 'string' && m.d.length <= 120
   && Number.isInteger(m.t) && m.t >= 3 && m.t <= 20 && strs(m.z, 1, 7, 30) && strs(m.k, 1, 10, 70) && strs(m.s, 2, 6, 200) && m.f in PHOTOS;
-const src = m => 'fotos/' + m.f + '.jpg';
+// Von Claude ergänzte Menüs mit einem alten Foto bekommen das ähnlichste neue.
+const photoFix = m => { if (m && Array.isArray(m.z) && !(m.f in PHOTOS)) { const n = f => PHOTOS[f].z.filter(x => m.z.includes(x)).length * 2 - PHOTOS[f].z.length * .5; m.f = Object.keys(PHOTOS).sort((a, b) => n(b) - n(a))[0]; } return m; };
+const salad = m => /salat/i.test(m.n);
+const src = m => 'bilder/' + m.f + '.jpg';
 const has = (m, food) => { const f = food.toLowerCase(); return m.z.some(z => { z = z.toLowerCase(); return z === f || (f === 'fisch' && (z === 'lachs' || z === 'thon')); }); };
 
 const seen = new Set();
@@ -72,7 +80,7 @@ let turn = 0, cur = null, nxt = null;
 const DAY = 20 * 3600e3;
 function draw(list) {             // zufällig, obere Lebensmittel etwas wahrscheinlicher
   const top = S.foods.list.slice(0, 10);
-  const w = list.map(m => (1 + (top.some(f => has(m, f)) ? .5 : 0)) * (S.fav.list.includes(m.id) ? .3 : 1));
+  const w = list.map(m => (1 + (top.some(f => has(m, f)) ? .5 : 0)) * (salad(m) ? 1.7 : 1) * (S.fav.list.includes(m.id) ? .3 : 1));
   let r = Math.random() * w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < list.length; i++) if ((r -= w[i]) <= 0) return list[i];
   return list[list.length - 1] || null;
@@ -158,7 +166,7 @@ let drag = null;                  // {root, el, ghost, x, y, timer}; root = Star
 let dragged = false;
 addEventListener('pointerdown', () => { dragged = false; }, true);
 function renderOrder() { O.innerHTML = rowsHtml(f => `<button type="button">${esc(f)}</button>`); }
-const orderNow = (root = O) => { S.foods = { v: 2, list: [...root.querySelectorAll('button')].map(e => e.textContent), rows: [...root.querySelectorAll('.row')].map(z => z.children.length) }; save('foods'); };
+const orderNow = (root = O) => { S.foods = { v: 3, list: [...root.querySelectorAll('button')].map(e => e.textContent), rows: [...root.querySelectorAll('.row')].map(z => z.children.length) }; save('foods'); };
 function lift() {
   if (!drag) return;
   dragged = true; drag.root.classList.add('lifted'); drag.el.classList.add('drag'); if (drag.root === O) B.classList.add('bin');
@@ -403,7 +411,7 @@ async function runGrow() {
     const p = photosFor(j);
     return `Menü ${i + 1}: ${j.from ? (j.like ? `ähnlich wie «${j.from.n}» (${j.from.z.join(', ')}), aber klar anders` : `deutlich anders als «${j.from.n}»`) : 'freie Wahl'}${p.food ? `; wenn es zum Foto passt, mit ${p.food}` : ''}. Fotos zur Wahl: ${p.list.map(f => `${f} = ${PHOTOS[f].d} (${PHOTOS[f].z.join(', ')})`).join(' | ')}`;
   });
-  const prompt = `Erfinde ${jobs.length} neue Menüs für eine Person, die gesünder essen will, kaum kochen kann und Fastfood mag.
+  const prompt = `Erfinde ${jobs.length} neue Menüs für eine Person, die gesünder essen will, kaum kochen kann und Fastfood mag. Sie liebt Salate und ganz einfache Klassiker (z. B. Tomaten-Mozzarella-Randen-Salat, Reis mit Poulet und Gemüse, Pasta mit fertiger Sauce, Rösti mit Spiegelei, gefüllte Tortillas).
 Regeln: gesund, schmackhaft, sehr einfach, höchstens 20 Minuten inklusive allem, Zutaten aus dem Schweizer Supermarkt, 1 Person, Mittag- oder Abendessen. Schweizer Hochdeutsch, nie ß (Poulet, Rüebli, Peperoni, Zucchetti, Crevetten). Fleisch, Geflügel und Fisch immer ganz durchgaren und das im Schritt sagen.
 Wähle pro Menü genau ein Foto aus seiner Liste. Das Menü muss zu dem passen, was auf diesem Foto zu sehen ist; variiere Beilage, Sauce oder Gewürz.
 ${tasks.join('\n')}
