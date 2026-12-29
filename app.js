@@ -78,9 +78,10 @@ const has = (m, food) => { const f = food.toLowerCase(); return m.z.some(z => { 
 const seen = new Set();
 let turn = 0, cur = null, nxt = null;
 const DAY = 20 * 3600e3;
+const hits = m => S.likes.list.filter(f => has(m, f)).length;   // wie viele angeklickte Lebensmittel drin sind
 function draw(list) {             // zufällig, obere Lebensmittel etwas wahrscheinlicher
   const top = S.foods.list.slice(0, 10);
-  const w = list.map(m => (1 + (top.some(f => has(m, f)) ? .5 : 0)) * (salad(m) ? 1.7 : 1) * (S.fav.list.includes(m.id) ? .3 : 1));
+  const w = list.map(m => (1 + (top.some(f => has(m, f)) ? .5 : 0)) * (salad(m) ? 1.7 : 1) * (S.fav.list.includes(m.id) ? .3 : 1) * 4 ** Math.max(0, hits(m) - 1));
   let r = Math.random() * w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < list.length; i++) if ((r -= w[i]) <= 0) return list[i];
   return list[list.length - 1] || null;
@@ -90,17 +91,12 @@ function pickMenu(skip) {
   if (!open.length) return null;
   let pool = open.filter(m => !seen.has(m.id) && !(Date.now() - (S.no.map[m.id] || 0) < DAY));
   if (!pool.length) { seen.clear(); pool = open; }
-  const andere = pool.filter(m => m.f !== skip?.f && m.f !== cur?.f); if (andere.length) pool = andere;   // nie zweimal dasselbe Foto hintereinander
-  const likes = S.likes.list;
-  if (likes.length) {
-    if (Math.random() < .7) {     // jedes gewählte Lebensmittel kommt abwechselnd dran
-      for (let i = 0; i < likes.length; i++) {
-        const food = likes[turn++ % likes.length], hit = pool.filter(m => has(m, food));
-        if (hit.length) return draw(hit);
-      }
-    }
-    const other = pool.filter(m => !likes.some(f => has(m, f)));
-    if (other.length) return draw(other);
+  const likes = S.likes.list, wish = pool.filter(m => hits(m));
+  if (wish.length) pool = wish;   // zuerst alles mit angeklickten Lebensmitteln, erst danach anderes
+  const andere = pool.filter(m => m.f !== skip?.f && m.f !== cur?.f); if (andere.length) pool = andere;   // möglichst nie zweimal dasselbe Foto hintereinander
+  if (wish.length) for (let i = 0; i < likes.length; i++) {   // jedes angeklickte Lebensmittel kommt abwechselnd dran
+    const food = likes[turn++ % likes.length], hit = pool.filter(m => has(m, food));
+    if (hit.length) return draw(hit);
   }
   return draw(pool);
 }
